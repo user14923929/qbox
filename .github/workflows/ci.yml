@@ -1,0 +1,101 @@
+name: QBox CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          pip install flake8 pyright
+
+      - name: Flake8
+        run: flake8 qbox/ main.py --max-line-length=110 --ignore=E501,W503
+
+      - name: Pyright (type check)
+        run: pyright qbox/ main.py
+        continue-on-error: true
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          pip install pytest
+          pip install -r requirements.txt --no-deps || true
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+        continue-on-error: true
+
+  build:
+    name: Build Check
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: pip install build
+
+      - name: Check package structure
+        run: python -c "import ast, sys; [ast.parse(open(f).read()) for f in ['main.py', 'qbox/__init__.py', 'qbox/vm_model.py', 'qbox/vm_runner.py', 'qbox/main_window.py', 'qbox/vm_dialog.py']]; print('✅ Все файлы синтаксически корректны')"
+
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [lint, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "QBox ${{ steps.version.outputs.VERSION }}"
+          body: |
+            ## QBox ${{ steps.version.outputs.VERSION }}
+            
+            QEMU Virtual Machine Manager
+            
+            ### Установка
+            ```bash
+            git clone https://github.com/${{ github.repository }}
+            cd qbox
+            pip install -r requirements.txt
+            python main.py
+            ```
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
